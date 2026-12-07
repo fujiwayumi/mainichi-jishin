@@ -794,6 +794,14 @@ def main():
     else:
         print("  → 投稿失敗")
 
+    # 📚 海外の教訓記事ローテーション（週3回のこのジョブで1本ずつ生成）
+    # 本体の投稿とメモリ保存が終わった後に実行し、失敗しても本体に影響させない
+    try:
+        import earthquake_lessons
+        earthquake_lessons.run_once()
+    except Exception as e:
+        print(f"  → 教訓記事スキップ（エラー）: {e}")
+
 
 if __name__ == "__main__":
     main()
