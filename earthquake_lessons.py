@@ -3,14 +3,18 @@
 【海外地震の歴史・教訓 自動生成システム】
 キャラ：AIナナ（earthquake_content.py と共通）
 投稿先：まいにち地震ウォッチ（WordPress REST API）
-実行：週3回（月・水・金）GitHub Actions から起動され、1回に1記事を投稿する
+実行：週3回（月・水・金）11:00 JST のコンテンツ記事ジョブ
+     （earthquake_content.py）の最後に run_once() が呼ばれ、1回に1記事を投稿する
+     ※GitHub App に workflows 権限がなくワークフローファイルを更新できないため、
+       専用ジョブではなく既存ジョブへの相乗り方式を採用した
 
 仕組み：
 - 下記の LESSON_TOPICS（12本）を優先順に1本ずつ消費する
-- 消費済みトピックは lessons_memory.json に記録し、重複投稿を防ぐ
+- 消費済みトピックは content_memory.json の "lessons_used_topic_ids" に記録し、
+  重複投稿を防ぐ（ワークフローの既存 Save memory ステップがそのままコミットする）
 - 12本を使い切ったら、記事は生成せず正常終了する（第2弾のネタ追加待ち）
 - 投稿は earthquake_content.post_to_wordpress() を使うため、
-フェイルセーフ（エラー文言・本文500文字未満は公開しない）が必ず効く
+  フェイルセーフ（エラー文言・本文500文字未満は公開しない）が必ず効く
 """
 
 import os
@@ -30,7 +34,7 @@ AMAZON_TAG = ec.AMAZON_TAG
 # （アイキャッチ・関連動画・Amazon商品リストも kyoukun 用が流用される）
 THEME_INFO = next(t for t in ec.THEMES if t["id"] == "kyoukun")
 
-MEMORY_FILE = "lessons_memory.json"
+MEMORY_FILE = "content_memory.json"  # 既存メモリと相乗りし、専用キーで教訓分を管理する
 
 # ===================================================
 # 📚 教訓トピック（12本・優先順）
@@ -266,7 +270,7 @@ def load_memory() -> dict:
         with open(MEMORY_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
     except Exception:
-        return {"used_topic_ids": [], "published_titles": [], "last_updated": ""}
+        return {}
 
 
 def save_memory(memory: dict):
@@ -277,7 +281,7 @@ def save_memory(memory: dict):
 
 def select_next_topic(memory: dict) -> dict | None:
     """未使用のトピックを優先順（リスト順）に1つ返す。なければ None"""
-    used = set(memory.get("used_topic_ids", []))
+    used = set(memory.get("lessons_used_topic_ids", []))
     for topic in LESSON_TOPICS:
         if topic["id"] not in used:
             return topic
@@ -411,7 +415,7 @@ JSON形式のみで出力してください（マークダウン記法・コー�
 # ===================================================
 # メイン処理
 # ===================================================
-def main():
+def run_once():
     jst_now = datetime.now(timezone(timedelta(hours=9)))
     print(f"[{jst_now.strftime('%Y-%m-%d %H:%M JST')}] 海外の教訓記事 生成開始")
 
@@ -439,12 +443,16 @@ def main():
 
     if result:
         print(f"  → 投稿成功！ ID:{result['id']} / {result.get('link','')}")
-        memory["used_topic_ids"].append(topic["id"])
-        memory["published_titles"].append(article["title"])
+        memory.setdefault("lessons_used_topic_ids", []).append(topic["id"])
+        memory.setdefault("lessons_published_titles", []).append(article["title"])
         save_memory(memory)
         print("  → メモリ更新完了")
     else:
         print("  → 投稿失敗（トピックは未消費のまま次回リトライします）")
+
+
+def main():
+    run_once()
 
 
 if __name__ == "__main__":
