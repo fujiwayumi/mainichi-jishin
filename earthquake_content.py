@@ -656,7 +656,35 @@ def upload_svg_as_eyecatch(svg_str: str, slug: str, auth_header: str) -> int | N
 # ===================================================
 # 📝 WordPress投稿
 # ===================================================
+# 🛡️ フェイルセーフ設定：壊れた記事を公開しないためのガード
+# ※対象はこのファイルの長文コンテンツ記事のみ。
+#   速報（earthquake_alert.py）・日次まとめ（earthquake_daily.py）には適用しない
+MIN_CONTENT_TEXT_LENGTH = 500  # 本文プレーンテキストの最低文字数
+ERROR_MARKERS = (
+    "記事生成中にエラー",  # 生成失敗時のフォールバック文言
+    "生成中にエラー",
+)
+
+def find_publish_block_reason(article):
+    """公開してはいけない記事なら理由（文字列）を返し、問題なければ None を返す"""
+    content = article.get("content", "") or ""
+    excerpt = article.get("excerpt", "") or ""
+    for marker in ERROR_MARKERS:
+        if marker in content or marker in excerpt:
+            return f"エラー文字列「{marker}」が含まれています"
+    plain_text = re.sub(r"<[^>]+>", "", content)
+    plain_text = re.sub(r"\s+", "", plain_text)
+    if len(plain_text) < MIN_CONTENT_TEXT_LENGTH:
+        return f"本文が短すぎます（プレーンテキスト{len(plain_text)}文字 < {MIN_CONTENT_TEXT_LENGTH}文字）"
+    return None
+
 def post_to_wordpress(article: dict, theme_info: dict) -> dict | None:
+    # 🛡️ フェイルセーフ：生成エラーの記事は公開せず、投稿を中止して異常終了する
+    block_reason = find_publish_block_reason(article)
+    if block_reason:
+        print(f"🚨 フェイルセーフ作動：投稿を中止します（{block_reason}）")
+        raise RuntimeError(f"フェイルセーフにより投稿を中止しました: {block_reason}")
+
     auth = "Basic " + base64.b64encode(
         f"{WP_USER}:{WP_PASSWORD}".encode()
     ).decode()
