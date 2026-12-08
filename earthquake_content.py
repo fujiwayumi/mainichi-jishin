@@ -17,6 +17,7 @@ import random
 import re
 import urllib.parse
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 
 # ===================================================
 # ⚙️ 設定
@@ -753,49 +754,72 @@ def get_or_create_tags(tag_names: list, headers: dict) -> list:
 # ===================================================
 # 🚀 メイン処理
 # ===================================================
+def is_monday_jst(now: datetime | None = None) -> bool:
+    """JST（Asia/Tokyo）で月曜日かどうかを返す。
+
+    実行環境のTZには依存せず、ZoneInfoでJSTを明示する。
+    now を渡した場合はその日時をJSTに変換して判定する（テスト用）。
+    """
+    jst_now = now.astimezone(ZoneInfo("Asia/Tokyo")) if now is not None else datetime.now(ZoneInfo("Asia/Tokyo"))
+    return jst_now.weekday() == 0  # Monday == 0
+
+
 def main():
-    jst_now = datetime.now(timezone(timedelta(hours=9)))
+    jst_now = datetime.now(ZoneInfo("Asia/Tokyo"))
     print(f"[{jst_now.strftime('%Y-%m-%d %H:%M JST')}] コンテンツ記事生成開始")
+
+    # 💰 生成クレジット節約ゲート：
+    # 通常の長文記事はJSTで月曜日のみ生成・投稿する（月・水・金→月曜のみ）。
+    # 水・金は通常記事をスキップするが、教訓記事（earthquake_lessons.run_once()）は
+    # このゲートの外側（関数末尾）で必ず実行する。教訓記事は週3本を維持する。
+    run_regular_article = is_monday_jst(jst_now)
 
     if not CLAUDE_API_KEY:
         print("❌ CLAUDE_API_KEY が設定されていません")
-        return
-
-    # メモリ読み込み
-    memory = load_memory()
-
-    # ニュース収集
-    print("📰 ニュース収集中...")
-    news_list = fetch_all_news(hours=48)
-
-    # テーマ選択
-    print("🎯 テーマ選択中...")
-    theme_info = select_best_theme(news_list, memory)
-
-    # テーマに関連するニュースを絞り込み
-    news_filtered = filter_news_by_theme(news_list, theme_info)
-    print(f"  → 関連ニュース: {len(news_filtered)}件")
-
-    # 記事生成
-    print("✍️  AIナナで記事生成中...")
-    article = generate_article(news_filtered, theme_info, memory)
-    print(f"  → タイトル: {article['title']}")
-
-    # WordPress投稿
-    print("📝 WordPress投稿中...")
-    result = post_to_wordpress(article, theme_info)
-
-    if result:
-        print(f"  → 投稿成功！ ID:{result['id']} / {result.get('link','')}")
-        memory["published_titles"].append(article["title"])
-        memory["published_topics"].append(theme_info["id"])
-        save_memory(memory)
-        print("  → メモリ更新完了")
+        # ここで return しない：教訓記事フックへ必ず到達させるため。
+        # 教訓記事側（run_once）でも同じキーを確認し、未設定なら自ら終了する。
+    elif not run_regular_article:
+        print("💰 節約ゲートにより通常記事をスキップ（教訓記事は実行）"
+              f"：本日はJSTで曜日コード {jst_now.weekday()}（月曜=0）です")
     else:
-        print("  → 投稿失敗")
+        # メモリ読み込み
+        memory = load_memory()
+
+        # ニュース収集
+        print("📰 ニュース収集中...")
+        news_list = fetch_all_news(hours=48)
+
+        # テーマ選択
+        print("🎯 テーマ選択中...")
+        theme_info = select_best_theme(news_list, memory)
+
+        # テーマに関連するニュースを絞り込み
+        news_filtered = filter_news_by_theme(news_list, theme_info)
+        print(f"  → 関連ニュース: {len(news_filtered)}件")
+
+        # 記事生成
+        print("✍️  AIナナで記事生成中...")
+        article = generate_article(news_filtered, theme_info, memory)
+        print(f"  → タイトル: {article['title']}")
+
+        # WordPress投稿
+        print("📝 WordPress投稿中...")
+        result = post_to_wordpress(article, theme_info)
+
+        if result:
+            print(f"  → 投稿成功！ ID:{result['id']} / {result.get('link','')}")
+            memory["published_titles"].append(article["title"])
+            memory["published_topics"].append(theme_info["id"])
+            save_memory(memory)
+            print("  → メモリ更新完了")
+        else:
+            print("  → 投稿失敗")
 
     # 📚 海外の教訓記事ローテーション（週3回のこのジョブで1本ずつ生成）
-    # 本体の投稿とメモリ保存が終わった後に実行し、失敗しても本体に影響させない
+    # 節約ゲートの外側に置く：水・金に通常記事をスキップしても必ずここへ到達する。
+    # 本体の投稿とメモリ保存が終わった後に実行し、失敗しても本体に影響させない。
+    # メモリは教訓記事側（earthquake_lessons）が content_memory.json を
+    # 自ら読み直して保存するため、スキップ日でも消費記録は正しく保存される。
     try:
         import earthquake_lessons
         earthquake_lessons.run_once()
