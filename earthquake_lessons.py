@@ -416,6 +416,10 @@ JSON形式のみで出力してください（マークダウン記法・コー�
 # メイン処理
 # ===================================================
 def run_once():
+    # ⏸️ 一時停止（2026-12-17）：ConoHa障害でWordPressへ投稿できない間、
+    # Claudeクレジットを消費しないよう生成前に終了する。復旧後にこの4行を削除して再開。
+    print("⏸️ 一時停止中（ConoHa障害対応）：生成せず終了します")
+    return
     jst_now = datetime.now(timezone(timedelta(hours=9)))
     print(f"[{jst_now.strftime('%Y-%m-%d %H:%M JST')}] 海外の教訓記事 生成開始")
 
